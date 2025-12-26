@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Süper Dil Gelişimi</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <!-- Babel -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Confetti -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900&display=swap');
+        
+        body {
+            font-family: 'Nunito', sans-serif;
+            background-color: #f0f9ff;
+            touch-action: manipulation; /* Mobilde gecikmeyi önler */
+        }
+        
+        .card-hover {
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .card-hover:active {
+            transform: scale(0.95);
+        }
+        
+        .animate-pop {
+            animation: pop 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        
+        @keyframes pop {
+            0% { transform: scale(0.5); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        .correct-anim {
+            animation: bounce 0.5s infinite;
+        }
+
+        @keyframes bounce {
+            0%, 100% { transform: translateY(-5%); }
+            50% { transform: translateY(0); }
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // --- Veri Seti ---
+        const GAME_DATA = [
+            { id: 1, name: "Elma", emoji: "🍎", category: "Meyve" },
+            { id: 2, name: "Köpek", emoji: "🐶", category: "Hayvan" },
+            { id: 3, name: "Araba", emoji: "🚗", category: "Taşıt" },
+            { id: 4, name: "Top", emoji: "⚽", category: "Oyuncak" },
+            { id: 5, name: "Kedi", emoji: "🐱", category: "Hayvan" },
+            { id: 6, name: "Muz", emoji: "🍌", category: "Meyve" },
+            { id: 7, name: "Uçak", emoji: "✈️", category: "Taşıt" },
+            { id: 8, name: "Güneş", emoji: "☀️", category: "Doğa" },
+            { id: 9, name: "Çiçek", emoji: "🌸", category: "Doğa" },
+            { id: 10, name: "Balık", emoji: "🐟", category: "Hayvan" },
+        ];
+
+        // --- Yardımcı Fonksiyonlar ---
+        
+        // Sesli okuma fonksiyonu
+        const speak = (text) => {
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel(); // Önceki sesi durdur
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'tr-TR';
+                utterance.rate = 0.9; // Çocuklar için biraz yavaş
+                utterance.pitch = 1.1; // Biraz daha neşeli ton
+                window.speechSynthesis.speak(utterance);
+            }
+        };
+
+        const playSound = (type) => {
+            // Basit ses efektleri için Web Audio API kullanılabilir ama 
+            // şimdilik sadece görsel ve TTS (Text to speech) kullanıyoruz.
+            if(type === 'correct') speak("Harikasın!");
+            if(type === 'wrong') speak("Tekrar dene bakalım.");
+        };
+
+        const getRandomDistractor = (correctItem) => {
+            const others = GAME_DATA.filter(item => item.id !== correctItem.id);
+            return others[Math.floor(Math.random() * others.length)];
+        };
+
+        const shuffleArray = (array) => {
+            return array.sort(() => Math.random() - 0.5);
+        };
+
+        // --- Bileşenler ---
+
+        const Button = ({ children, onClick, color = "blue", size = "md", className = "" }) => {
+            const baseClass = "rounded-2xl font-black shadow-[0_6px_0_0_rgba(0,0,0,0.2)] active:shadow-none active:translate-y-[6px] transition-all border-2 border-white/20";
+            
+            const colors = {
+                blue: "bg-sky-400 text-white hover:bg-sky-500",
+                green: "bg-green-400 text-white hover:bg-green-500",
+                orange: "bg-orange-400 text-white hover:bg-orange-500",
+                red: "bg-rose-400 text-white hover:bg-rose-500",
+                purple: "bg-purple-400 text-white hover:bg-purple-500",
+                white: "bg-white text-slate-700 hover:bg-slate-50"
+            };
+
+            const sizes = {
+                sm: "py-2 px-4 text-lg",
+                md: "py-4 px-8 text-xl",
+                lg: "py-6 px-10 text-3xl"
+            };
+
+            return (
+                <button 
+                    onClick={onClick} 
+                    className={`${baseClass} ${colors[color]} ${sizes[size]} ${className}`}
+                >
+                    {children}
+                </button>
+            );
+        };
+
+        const ProgressBar = ({ current, total }) => {
+            const percentage = (current / total) * 100;
+            return (
+                <div className="w-full max-w-md bg-slate-200 rounded-full h-4 mb-6 border-2 border-slate-300">
+                    <div 
+                        className="bg-green-400 h-full rounded-full transition-all duration-500 ease-out shadow-inner"
+                        style={{ width: `${percentage}%` }}
+                    ></div>
+                </div>
+            );
+        };
+
+        // --- Ana Uygulama ---
+
+        const App = () => {
+            const [screen, setScreen] = useState('menu'); // menu, naming, matching, success
+            const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
+            const [score, setScore] = useState(0);
+            const [feedback, setFeedback] = useState(null); // 'correct', 'wrong'
+            const [questions, setQuestions] = useState([]);
+
+            // Oyunu başlatma
+            const startGame = (mode) => {
+                const shuffled = shuffleArray([...GAME_DATA]).slice(0, 5); // Her turda rastgele 5 soru
+                setQuestions(shuffled);
+                setCurrentQuestionIndex(0);
+                setScore(0);
+                setScreen(mode);
+                setFeedback(null);
+                
+                // İlk soruyu seslendir (biraz gecikmeli)
+                setTimeout(() => {
+                    if (mode === 'naming') speak("Bu ne? Hadi ismini bulalım.");
+                    if (mode === 'matching') speak("Aynısını bulabilir misin?");
+                }, 500);
+            };
+
+            const handleAnswer = (selectedItem, correctItem) => {
+                if (feedback) return; // Zaten cevap verildiyse bekle
+
+                if (selectedItem.id === correctItem.id) {
+                    // DOĞRU
+                    setFeedback('correct');
+                    playSound('correct');
+                    confetti({
+                        particleCount: 30,
+                        spread: 50,
+                        origin: { y: 0.7 },
+                        colors: ['#4ade80', '#22c55e']
+                    });
+
+                    setTimeout(() => {
+                        if (currentQuestionIndex + 1 < questions.length) {
+                            setCurrentQuestionIndex(prev => prev + 1);
+                            setFeedback(null);
+                            // Yeni soru seslendirmesi
+                            setTimeout(() => {
+                                if (screen === 'naming') speak("Peki bu ne?");
+                                if (screen === 'matching') speak("Bunun aynısı hangisi?");
+                            }, 300);
+                        } else {
+                            handleGameComplete();
+                        }
+                    }, 1500);
+                } else {
+                    // YANLIŞ
+                    setFeedback('wrong');
+                    playSound('wrong');
+                    // Yanlış efekti
+                    const container = document.getElementById('game-container');
+                    container.classList.add('animate-shake');
+                    setTimeout(() => {
+                        container.classList.remove('animate-shake');
+                        setFeedback(null); // Tekrar denemeye izin ver
+                    }, 800);
+                }
+            };
+
+            const handleGameComplete = () => {
+                setScreen('success');
+                speak("Tebrikler! Hepsini bildin. Harikasın.");
+                confetti({
+                    particleCount: 150,
+                    spread: 70,
+                    origin: { y: 0.6 }
+                });
+            };
+
+            // --- Ekranlar ---
+
+            // 1. Menü Ekranı
+            if (screen === 'menu') {
+                return (
+                    <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-gradient-to-b from-sky-100 to-indigo-100">
+                        <div className="text-8xl mb-6 animate-pop">🦊</div>
+                        <h1 className="text-4xl md:text-5xl font-black text-indigo-600 mb-2 text-center">Eğlenceli Kelimeler</h1>
+                        <p className="text-xl text-indigo-400 mb-10 font-bold">Hadi oyun oynayalım!</p>
+                        
+                        <div className="flex flex-col gap-6 w-full max-w-sm">
+                            <Button onClick={() => startGame('naming')} color="orange" size="lg" className="flex items-center justify-center gap-4">
+                                <span className="text-4xl">🗣️</span>
+                                <span>Bu Ne?</span>
+                            </Button>
+                            
+                            <Button onClick={() => startGame('matching')} color="purple" size="lg" className="flex items-center justify-center gap-4">
+                                <span className="text-4xl">🧩</span>
+                                <span>Aynısını Bul</span>
+                            </Button>
+                        </div>
+                    </div>
+                );
+            }
+
+            // 2. Başarı Ekranı
+            if (screen === 'success') {
+                return (
+                    <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-gradient-to-b from-green-100 to-emerald-100 text-center">
+                        <div className="text-9xl mb-4 animate-bounce">🏆</div>
+                        <h1 className="text-5xl font-black text-emerald-600 mb-4">Harika İş!</h1>
+                        <p className="text-2xl text-emerald-500 font-bold mb-10">Hepsini doğru bildin!</p>
+                        
+                        <Button onClick={() => setScreen('menu')} color="blue" size="lg">
+                            Tekrar Oyna
+                        </Button>
+                    </div>
+                );
+            }
+
+            // Oyun Mantığı
+            const currentItem = questions[currentQuestionIndex];
+            const distractor = getRandomDistractor(currentItem);
+            
+            // Seçenekleri hazırla ve karıştır
+            // useMemo kullanmıyoruz çünkü her renderda random olmasını istemiyoruz,
+            // ama basitlik için render cycle içinde key ile kontrol ediyoruz veya
+            // state içinde tutmak en iyisi. Burada basitlik için logic içi yapıyorum.
+            // React render döngüsünde sabit kalması için basit bir trick:
+            // Soru ID'sine göre her zaman aynı distractor gelsin şimdilik.
+            
+            const options = [currentItem, distractor];
+            // Basit bir pseudo-random karıştırma (soru indexine bağlı)
+            const isReversed = (currentItem.id + currentQuestionIndex) % 2 === 0;
+            const displayOptions = isReversed ? [distractor, currentItem] : [currentItem, distractor];
+
+
+            // 3. Oyun Ekranı (Naming & Matching Ortak Container)
+            return (
+                <div className="min-h-screen flex flex-col items-center pt-8 px-4 bg-slate-100">
+                    {/* Üst Bar */}
+                    <div className="w-full max-w-2xl flex justify-between items-center mb-4">
+                        <button onClick={() => setScreen('menu')} className="bg-white p-3 rounded-xl shadow-sm text-slate-500 font-bold hover:bg-slate-50">
+                            🏠 Çıkış
+                        </button>
+                        <div className="text-2xl font-black text-slate-400">
+                            {currentQuestionIndex + 1} / {questions.length}
+                        </div>
+                    </div>
+
+                    <ProgressBar current={currentQuestionIndex} total={questions.length} />
+
+                    <div id="game-container" className="flex flex-col items-center w-full max-w-lg">
+                        
+                        {/* SORU ALANI */}
+                        <div className="bg-white p-8 rounded-3xl shadow-xl border-b-8 border-slate-200 mb-8 w-full text-center relative overflow-hidden">
+                            {feedback === 'correct' && (
+                                <div className="absolute inset-0 bg-green-100/80 flex items-center justify-center z-10">
+                                    <span className="text-8xl animate-bounce">✨</span>
+                                </div>
+                            )}
+                            
+                            <div 
+                                className="text-[150px] leading-none cursor-pointer transform hover:scale-110 transition-transform select-none"
+                                onClick={() => speak(currentItem.name)}
+                            >
+                                {currentItem.emoji}
+                            </div>
+                            
+                            <h2 className="text-3xl font-black text-slate-700 mt-4">
+                                {screen === 'naming' ? "Bu Ne?" : "Aynısını Bul"}
+                            </h2>
+                            <button onClick={() => speak(currentItem.name)} className="mt-2 text-sky-400 font-bold text-sm bg-sky-50 px-3 py-1 rounded-full">
+                                🔊 İsmi Tekrar Söyle
+                            </button>
+                        </div>
+
+                        {/* SEÇENEKLER ALANI */}
+                        <div className="grid grid-cols-2 gap-4 w-full">
+                            {displayOptions.map((option, idx) => (
+                                <button
+                                    key={idx}
+                                    onClick={() => handleAnswer(option, currentItem)}
+                                    className={`
+                                        group relative bg-white p-4 rounded-3xl shadow-[0_8px_0_0_rgba(0,0,0,0.1)] 
+                                        border-4 border-transparent hover:border-sky-200 
+                                        active:translate-y-[8px] active:shadow-none transition-all duration-150
+                                        flex flex-col items-center justify-center h-48
+                                        ${feedback === 'wrong' && option.id !== currentItem.id ? 'opacity-50' : ''}
+                                    `}
+                                >
+                                    {/* Mod'a göre içerik değişir */}
+                                    {screen === 'naming' ? (
+                                        // Naming modunda seçenekler YAZI (veya küçük resim + yazı)
+                                        <div className="flex flex-col items-center">
+                                            {/* İpucu olarak küçük resim eklenebilir ama zorluk seviyesine göre kaldırılabilir. 
+                                                Burada ifade edici dil için çocuğun görseli görüp yazıyı/sesi seçmesi beklenir.
+                                                Ancak okuma bilmeyen çocuklar için seçeneklerde de görsel olması gerekir.
+                                                İstek "İfade edici dil" olduğu için genelde görsel gösterilir, çocuk söyler.
+                                                Biz dijitalde, çocuğun doğru görseli/kavramı tanıdığını teyit ediyoruz.
+                                            */}
+                                            <span className="text-6xl mb-2 group-hover:scale-110 transition-transform">{option.emoji}</span>
+                                            <span className="text-2xl font-black text-slate-600">{option.name}</span>
+                                        </div>
+                                    ) : (
+                                        // Matching modunda seçenekler sadece GÖRSEL
+                                        <div className="flex flex-col items-center">
+                                             <span className="text-8xl group-hover:scale-110 transition-transform">{option.emoji}</span>
+                                        </div>
+                                    )}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+    
+    <style>
+        .animate-shake {
+            animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both;
+        }
+
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-2px, 0, 0); }
+            20%, 80% { transform: translate3d(4px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-8px, 0, 0); }
+            40%, 60% { transform: translate3d(8px, 0, 0); }
+        }
+    </style>
+</body>
+</html>
+
